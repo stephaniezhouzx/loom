@@ -142,7 +142,7 @@ function createArchiveProfile(id: string): CreatorProfile | undefined {
 
   return {
     name: record.name,
-    level: `${record.level}级`,
+    level: record.level ? `${record.level}级` : '未评级',
     platform: categoryPlatforms[record.category],
     collaborations: record.collaborations,
     lastCollaboration: profileDateFormatter.format(
@@ -156,7 +156,8 @@ function createArchiveProfile(id: string): CreatorProfile | undefined {
         : '持续记录沟通与合作进展，为下一次协作沉淀关系基础。',
     },
     sales: {
-      revenue: profileCurrencyFormatter.format(record.gmv),
+      revenue:
+        record.gmv === null ? '—' : profileCurrencyFormatter.format(record.gmv),
       orders: '—',
     },
     content: {
@@ -180,11 +181,6 @@ function CreatorProfilePage() {
     <main className="profile-page">
       <section className="profile-shell">
         <nav className="profile-nav" aria-label="达人档案导航">
-          <div className="profile-brand">
-            <span className="profile-brand__mark" aria-hidden="true"></span>
-            <span>Loom</span>
-            <span className="profile-brand__context">Creator workspace</span>
-          </div>
           <Link className="profile-back-link" to="/dashboard">
             <span aria-hidden="true">←</span>
             返回关系工作台

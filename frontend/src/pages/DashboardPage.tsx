@@ -16,16 +16,10 @@ function DashboardPage() {
       <section className="dashboard-shell">
         <header className="dashboard-header">
           <div className="dashboard-brand">
-            <div className="dashboard-brandbar">
-              <div className="dashboard-logo" aria-hidden="true">
-                <span className="dashboard-logo__dot"></span>
-                <span className="dashboard-logo__text">Loom</span>
-              </div>
-              <p className="dashboard-greeting">Good morning, {username}</p>
-            </div>
+            <p className="dashboard-greeting">Good morning, {username}</p>
 
             <div className="dashboard-heading">
-              <h1>Loom Dashboard</h1>
+              <h1>Loom</h1>
               <p>查看今日待办与达人协作状态</p>
             </div>
           </div>

@@ -14,39 +14,10 @@
 .profile-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 24px;
   min-height: 30px;
   margin-bottom: 18px;
-}
-
-.profile-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: 0.92rem;
-  font-weight: 500;
-  letter-spacing: 0.025em;
-}
-
-.profile-brand__mark {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: #bd915b;
-  box-shadow: 0 0 0 5px rgba(183, 138, 86, 0.1);
-}
-
-.profile-brand__context {
-  padding-left: 10px;
-  border-left: 1px solid var(--border-strong);
-  color: var(--text-soft);
-  font-size: 0.68rem;
-  font-weight: 300;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 
 .profile-back-link {
@@ -143,6 +114,8 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: clamp(1.75rem, 2.4vw, 2.55rem);
+  font-style: italic;
+  font-synthesis: style;
   line-height: 0.95;
   font-weight: 400;
   letter-spacing: -0.045em;
@@ -492,10 +465,6 @@
 }
 
 @media (max-width: 520px) {
-  .profile-brand__context {
-    display: none;
-  }
-
   .profile-back-link {
     font-size: 0;
   }
