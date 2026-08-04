@@ -338,7 +338,9 @@
 
 .archive-card {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(270px, 0.75fr) minmax(150px, auto);
+  grid-template-columns:
+    minmax(220px, 1fr) minmax(240px, 0.7fr)
+    minmax(140px, auto) auto;
   align-items: center;
   gap: 28px;
   min-height: 86px;
@@ -509,6 +511,58 @@
   font-size: 0.83rem;
   font-weight: 400;
   white-space: nowrap;
+}
+
+.archive-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.archive-card:hover .archive-card__actions,
+.archive-card:focus-within .archive-card__actions {
+  opacity: 1;
+}
+
+.archive-card__action {
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 253, 249, 0.9);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.archive-card__action:hover {
+  border-color: var(--border-strong);
+  background: #f7efe4;
+  color: var(--accent-strong);
+}
+
+.archive-card__action--danger {
+  border-color: rgba(184, 108, 92, 0.5);
+  color: #a75a48;
+}
+
+.archive-card__action--danger:hover {
+  border-color: #a75a48;
+  background: rgba(184, 108, 92, 0.12);
+  color: #8f4636;
+}
+
+.archive-card__action:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 
 .archive-empty {
@@ -848,6 +902,16 @@
     grid-template-columns: minmax(220px, 1fr) minmax(220px, 0.8fr);
   }
 
+  /* 触屏没有 hover，操作按钮常驻显示 */
+  .archive-card__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+    opacity: 1;
+  }
+
   .archive-card__activity {
     grid-column: 1 / -1;
     grid-template-columns: auto 1fr;
@@ -907,6 +971,11 @@
 
   .archive-card__activity {
     grid-column: auto;
+  }
+
+  .archive-card__actions {
+    grid-column: auto;
+    justify-content: flex-start;
   }
 
   .creator-dialog-backdrop {

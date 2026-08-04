@@ -1,5 +1,6 @@
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { creators, type CreatorCategory } from '../data/creators.ts'
+import { useCreator } from '../lib/creatorStore.ts'
+import type { Creator, CreatorCategory } from '../data/creators.ts'
 import './CreatorProfilePage.css'
 
 type CollaborationRecord = {
@@ -214,13 +215,7 @@ function formatProfileDate(date: string) {
   return `${year}.${month}.${day}`
 }
 
-function createArchiveProfile(id: string): CreatorProfile | undefined {
-  const record = creators.find((creator) => creator.id === id)
-
-  if (!record) {
-    return undefined
-  }
-
+function createArchiveProfile(record: Creator): CreatorProfile {
   const isProspect = record.stage === '待合作'
   const revenue =
     record.gmv === null ? '—' : profileCurrencyFormatter.format(record.gmv)
@@ -273,10 +268,47 @@ function createArchiveProfile(id: string): CreatorProfile | undefined {
   }
 }
 
+/**
+ * 达人库是身份与商业数据的准，示例档案补上 store 还没有建模的
+ * 内容表现、历史合作与当前合作细节。
+ */
+function mergeProfile(
+  archive: CreatorProfile,
+  mock: CreatorProfile | undefined,
+): CreatorProfile {
+  if (!mock) {
+    return archive
+  }
+
+  return {
+    ...mock,
+    name: archive.name,
+    level: archive.level,
+    relationshipStatus: archive.relationshipStatus,
+    platform: archive.platform,
+    owner: archive.owner,
+    collaborations: archive.collaborations,
+    lastCollaboration: archive.lastCollaboration,
+    currentCollaboration: {
+      ...mock.currentCollaboration,
+      status: archive.currentCollaboration.status,
+      owner: archive.currentCollaboration.owner,
+    },
+    sales: {
+      ...mock.sales,
+      revenue: archive.sales.revenue,
+      averageRevenue: archive.sales.averageRevenue,
+    },
+  }
+}
+
 function CreatorProfilePage() {
   const { id = '' } = useParams()
   const location = useLocation()
-  const creator = creatorProfiles[id] ?? createArchiveProfile(id) ?? fallbackProfile
+  const record = useCreator(id)
+  const creator = record
+    ? mergeProfile(createArchiveProfile(record), creatorProfiles[id])
+    : (creatorProfiles[id] ?? fallbackProfile)
   const relationshipLabel = creator.level
     ? `${creator.level} · ${creator.relationshipStatus}`
     : creator.relationshipStatus
