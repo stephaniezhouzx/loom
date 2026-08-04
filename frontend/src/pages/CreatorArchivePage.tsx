@@ -1,8 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  creators,
-  type Creator,
+  createCreator,
+  removeCreator,
+  updateCreator,
+  useCreators,
+} from '../lib/creatorStore.ts'
+import {
   type CollaborationStage,
   type CreatorCategory,
   type CreatorLevel,
@@ -27,23 +31,29 @@ const levelPriority: Record<CreatorLevel, number> = {
   C: 3,
 }
 
-type AddCreatorForm = {
+type CreatorFormState = {
   tiktokUrl: string
   name: string
   category: CreatorCategory | ''
   followReason: FollowReason | ''
   followReasonDetail: string
   notes: string
+  stage: CollaborationStage
+  level: CreatorLevel | ''
 }
 
-const emptyAddCreatorForm: AddCreatorForm = {
+const emptyCreatorForm: CreatorFormState = {
   tiktokUrl: '',
   name: '',
   category: '',
   followReason: '',
   followReasonDetail: '',
   notes: '',
+  stage: '待合作',
+  level: '',
 }
+
+type DialogState = { mode: 'create' } | { mode: 'edit'; id: string } | null
 
 function normalizeProfileUrl(value: string) {
   const trimmedValue = value.trim()
@@ -74,16 +84,17 @@ const activityFormatter = new Intl.DateTimeFormat('zh-CN', {
 })
 
 function CreatorArchivePage() {
-  const [creatorRecords, setCreatorRecords] = useState<Creator[]>(creators)
+  const creatorRecords = useCreators()
   const [query, setQuery] = useState('')
   const [level, setLevel] = useState<'全部' | CreatorLevel>('全部')
   const [stage, setStage] = useState<CollaborationStage | null>(null)
   const [category, setCategory] = useState<CreatorCategory | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [addCreatorOpen, setAddCreatorOpen] = useState(false)
-  const [addCreatorForm, setAddCreatorForm] =
-    useState<AddCreatorForm>(emptyAddCreatorForm)
-  const [addCreatorError, setAddCreatorError] = useState('')
+  const [dialog, setDialog] = useState<DialogState>(null)
+  const [creatorForm, setCreatorForm] =
+    useState<CreatorFormState>(emptyCreatorForm)
+  const [creatorFormError, setCreatorFormError] = useState('')
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
 
   const visibleCreators = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
@@ -122,72 +133,102 @@ function CreatorArchivePage() {
   const activeFilterCount =
     Number(level !== '全部') + Number(stage !== null) + Number(category !== null)
 
-  const closeAddCreator = () => {
-    setAddCreatorOpen(false)
-    setAddCreatorForm(emptyAddCreatorForm)
-    setAddCreatorError('')
+  const isEditing = dialog?.mode === 'edit'
+
+  const openCreateDialog = () => {
+    setCreatorForm(emptyCreatorForm)
+    setCreatorFormError('')
+    setDialog({ mode: 'create' })
   }
 
-  const updateAddCreatorField = <Field extends keyof AddCreatorForm>(
+  const openEditDialog = (id: string) => {
+    const record = creatorRecords.find((creator) => creator.id === id)
+
+    if (!record) {
+      return
+    }
+
+    setCreatorForm({
+      tiktokUrl: record.tiktokUrl,
+      name: record.name,
+      category: record.category,
+      followReason: record.followReason ?? '',
+      followReasonDetail: record.followReasonDetail ?? '',
+      notes: record.notes ?? '',
+      stage: record.stage,
+      level: record.level ?? '',
+    })
+    setCreatorFormError('')
+    setPendingDeleteId(null)
+    setDialog({ mode: 'edit', id })
+  }
+
+  const closeCreatorDialog = () => {
+    setDialog(null)
+    setCreatorForm(emptyCreatorForm)
+    setCreatorFormError('')
+  }
+
+  const updateCreatorField = <Field extends keyof CreatorFormState>(
     field: Field,
-    value: AddCreatorForm[Field],
+    value: CreatorFormState[Field],
   ) => {
-    setAddCreatorForm((current) => ({ ...current, [field]: value }))
-    setAddCreatorError('')
+    setCreatorForm((current) => ({ ...current, [field]: value }))
+    setCreatorFormError('')
   }
 
-  const handleAddCreator = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmitCreator = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
-    const tiktokUrl = addCreatorForm.tiktokUrl.trim()
-    const name = addCreatorForm.name.trim()
+    if (dialog === null) {
+      return
+    }
 
-    if (
-      !tiktokUrl ||
-      !name ||
-      !addCreatorForm.category ||
-      !addCreatorForm.followReason
-    ) {
-      setAddCreatorError('请完成所有必填项')
+    const tiktokUrl = creatorForm.tiktokUrl.trim()
+    const name = creatorForm.name.trim()
+
+    if (!tiktokUrl || !name || !creatorForm.category || !creatorForm.followReason) {
+      setCreatorFormError('请完成所有必填项')
       return
     }
 
     const normalizedUrl = normalizeProfileUrl(tiktokUrl)
     const duplicateCreator = creatorRecords.some(
-      (creator) => normalizeProfileUrl(creator.tiktokUrl) === normalizedUrl,
+      (creator) =>
+        creator.id !== (dialog.mode === 'edit' ? dialog.id : '') &&
+        normalizeProfileUrl(creator.tiktokUrl) === normalizedUrl,
     )
 
     if (duplicateCreator) {
-      setAddCreatorError('该达人已存在于达人库')
+      setCreatorFormError('该达人已存在于达人库')
       return
     }
 
-    const now = new Date().toISOString()
-    const creatorId = `${name
-      .toLocaleLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
-      .replace(/^-|-$/g, '')}-${Date.now()}`
-
-    const newCreator: Creator = {
-      id: creatorId,
+    const draft = {
       name,
-      level: null,
-      stage: '待合作',
-      category: addCreatorForm.category,
-      collaborations: 0,
-      gmv: null,
       tiktokUrl,
-      followReason: addCreatorForm.followReason,
-      followReasonDetail: addCreatorForm.followReasonDetail.trim() || undefined,
-      notes: addCreatorForm.notes.trim() || undefined,
-      joinedAt: now,
-      addedBy: 'Stephanie',
-      isSessionAdded: true,
-      lastActiveAt: now,
+      category: creatorForm.category,
+      followReason: creatorForm.followReason,
+      followReasonDetail: creatorForm.followReasonDetail.trim() || undefined,
+      notes: creatorForm.notes.trim() || undefined,
     }
 
-    setCreatorRecords((current) => [...current, newCreator])
-    closeAddCreator()
+    if (dialog.mode === 'edit') {
+      updateCreator(dialog.id, {
+        ...draft,
+        stage: creatorForm.stage,
+        level: creatorForm.level || null,
+      })
+    } else {
+      createCreator(draft)
+    }
+
+    closeCreatorDialog()
+  }
+
+  const handleRemoveCreator = (id: string) => {
+    removeCreator(id)
+    setPendingDeleteId(null)
   }
 
   return (
@@ -235,7 +276,7 @@ function CreatorArchivePage() {
             <button
               type="button"
               className="archive-add-trigger"
-              onClick={() => setAddCreatorOpen(true)}
+              onClick={openCreateDialog}
             >
               <span aria-hidden="true">＋</span>
               添加达人
@@ -333,11 +374,7 @@ function CreatorArchivePage() {
                     </div>
                     <div>
                       <div className="archive-card__name-row">
-                        {creator.isSessionAdded ? (
-                          <span>{creator.name}</span>
-                        ) : (
-                          <Link to={`/creator/${creator.id}`}>{creator.name}</Link>
-                        )}
+                        <Link to={`/creator/${creator.id}`}>{creator.name}</Link>
                         {creator.level && (
                           <span
                             className={`archive-card__level archive-card__level--${creator.level.toLocaleLowerCase()}`}
@@ -366,10 +403,50 @@ function CreatorArchivePage() {
                   </dl>
 
                   <div className="archive-card__activity">
-                    <span>{creator.isSessionAdded ? '加入时间' : '最近活动'}</span>
+                    <span>最近活动</span>
                     <time dateTime={creator.lastActiveAt}>
                       {activityFormatter.format(new Date(creator.lastActiveAt))}
                     </time>
+                  </div>
+
+                  <div className="archive-card__actions">
+                    {pendingDeleteId === creator.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="archive-card__action archive-card__action--danger"
+                          onClick={() => handleRemoveCreator(creator.id)}
+                        >
+                          确认移除
+                        </button>
+                        <button
+                          type="button"
+                          className="archive-card__action"
+                          onClick={() => setPendingDeleteId(null)}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="archive-card__action"
+                          aria-label={`编辑 ${creator.name}`}
+                          onClick={() => openEditDialog(creator.id)}
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="archive-card__action"
+                          aria-label={`移除 ${creator.name}`}
+                          onClick={() => setPendingDeleteId(creator.id)}
+                        >
+                          移除
+                        </button>
+                      </>
+                    )}
                   </div>
                 </article>
               ))}
@@ -384,18 +461,18 @@ function CreatorArchivePage() {
         </section>
       </section>
 
-      {addCreatorOpen && (
+      {dialog !== null && (
         <div
           className="creator-dialog-backdrop"
           role="presentation"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
-              closeAddCreator()
+              closeCreatorDialog()
             }
           }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              closeAddCreator()
+              closeCreatorDialog()
             }
           }}
         >
@@ -403,34 +480,40 @@ function CreatorArchivePage() {
             className="creator-dialog"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="add-creator-title"
+            aria-labelledby="creator-dialog-title"
           >
             <header className="creator-dialog__header">
               <div>
                 <p>达人关系档案</p>
-                <h2 id="add-creator-title">添加达人</h2>
-                <span>先记录值得关注的人，合作发生后再建立等级。</span>
+                <h2 id="creator-dialog-title">
+                  {isEditing ? '编辑达人' : '添加达人'}
+                </h2>
+                <span>
+                  {isEditing
+                    ? '关系推进后，更新阶段与等级。'
+                    : '先记录值得关注的人，合作发生后再建立等级。'}
+                </span>
               </div>
               <button
                 type="button"
                 className="creator-dialog__close"
-                aria-label="关闭添加达人"
-                onClick={closeAddCreator}
+                aria-label={isEditing ? '关闭编辑达人' : '关闭添加达人'}
+                onClick={closeCreatorDialog}
               >
                 ×
               </button>
             </header>
 
-            <form className="creator-form" onSubmit={handleAddCreator}>
+            <form className="creator-form" onSubmit={handleSubmitCreator}>
               <label className="creator-field">
                 <span>TikTok 主页链接 *</span>
                 <input
                   type="url"
                   required
                   autoFocus
-                  value={addCreatorForm.tiktokUrl}
+                  value={creatorForm.tiktokUrl}
                   onChange={(event) =>
-                    updateAddCreatorField('tiktokUrl', event.target.value)
+                    updateCreatorField('tiktokUrl', event.target.value)
                   }
                   placeholder="https://www.tiktok.com/@creator"
                 />
@@ -442,9 +525,9 @@ function CreatorArchivePage() {
                   <input
                     type="text"
                     required
-                    value={addCreatorForm.name}
+                    value={creatorForm.name}
                     onChange={(event) =>
-                      updateAddCreatorField('name', event.target.value)
+                      updateCreatorField('name', event.target.value)
                     }
                     placeholder="输入达人昵称"
                   />
@@ -454,9 +537,9 @@ function CreatorArchivePage() {
                   <span>类目 *</span>
                   <select
                     required
-                    value={addCreatorForm.category}
+                    value={creatorForm.category}
                     onChange={(event) =>
-                      updateAddCreatorField(
+                      updateCreatorField(
                         'category',
                         event.target.value as CreatorCategory | '',
                       )
@@ -472,6 +555,52 @@ function CreatorArchivePage() {
                 </label>
               </div>
 
+              {isEditing && (
+                <div className="creator-form__row">
+                  <label className="creator-field">
+                    <span>合作阶段</span>
+                    <select
+                      value={creatorForm.stage}
+                      onChange={(event) =>
+                        updateCreatorField(
+                          'stage',
+                          event.target.value as CollaborationStage,
+                        )
+                      }
+                    >
+                      {stages.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="creator-field">
+                    <span>达人等级</span>
+                    <select
+                      value={creatorForm.level}
+                      disabled={creatorForm.stage === '待合作'}
+                      onChange={(event) =>
+                        updateCreatorField(
+                          'level',
+                          event.target.value as CreatorLevel | '',
+                        )
+                      }
+                    >
+                      <option value="">未评级</option>
+                      {levels
+                        .filter((option) => option !== '全部')
+                        .map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+
               <fieldset className="creator-reasons">
                 <legend>为什么关注她？ *</legend>
                 <div className="creator-reasons__options">
@@ -481,9 +610,9 @@ function CreatorArchivePage() {
                         type="radio"
                         name="follow-reason"
                         required
-                        checked={addCreatorForm.followReason === reason}
+                        checked={creatorForm.followReason === reason}
                         onChange={() =>
-                          updateAddCreatorField('followReason', reason)
+                          updateCreatorField('followReason', reason)
                         }
                       />
                       <span>{reason}</span>
@@ -492,14 +621,14 @@ function CreatorArchivePage() {
                 </div>
               </fieldset>
 
-              {addCreatorForm.followReason === '其他' && (
+              {creatorForm.followReason === '其他' && (
                 <label className="creator-field creator-field--detail">
                   <span>简单说明</span>
                   <input
                     type="text"
-                    value={addCreatorForm.followReasonDetail}
+                    value={creatorForm.followReasonDetail}
                     onChange={(event) =>
-                      updateAddCreatorField(
+                      updateCreatorField(
                         'followReasonDetail',
                         event.target.value,
                       )
@@ -513,26 +642,37 @@ function CreatorArchivePage() {
                 <span>备注（选填）</span>
                 <textarea
                   rows={3}
-                  value={addCreatorForm.notes}
+                  value={creatorForm.notes}
                   onChange={(event) =>
-                    updateAddCreatorField('notes', event.target.value)
+                    updateCreatorField('notes', event.target.value)
                   }
                   placeholder="记录初步印象或后续关注点"
                 ></textarea>
               </label>
 
-              <div className="creator-form__system-note">
-                <span>加入后自动设置</span>
-                <p>待合作 · 未评级 · 0 次合作 · GMV —</p>
-              </div>
+              {!isEditing && (
+                <div className="creator-form__system-note">
+                  <span>加入后自动设置</span>
+                  <p>待合作 · 未评级 · 0 次合作 · GMV —</p>
+                </div>
+              )}
+
+              {isEditing && creatorForm.stage === '待合作' && (
+                <div className="creator-form__system-note">
+                  <span>待合作达人不评级</span>
+                  <p>产生真实合作数据后，才根据商业表现建立等级。</p>
+                </div>
+              )}
 
               <footer className="creator-form__footer">
-                <p role="alert">{addCreatorError}</p>
+                <p role="alert">{creatorFormError}</p>
                 <div>
-                  <button type="button" onClick={closeAddCreator}>
+                  <button type="button" onClick={closeCreatorDialog}>
                     取消
                   </button>
-                  <button type="submit">加入达人库</button>
+                  <button type="submit">
+                    {isEditing ? '保存修改' : '加入达人库'}
+                  </button>
                 </div>
               </footer>
             </form>
