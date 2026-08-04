@@ -336,7 +336,12 @@ function CreatorArchivePage() {
                         {creator.isSessionAdded ? (
                           <span>{creator.name}</span>
                         ) : (
-                          <Link to={`/creator/${creator.id}`}>{creator.name}</Link>
+                          <Link
+                            to={`/creator/${creator.id}`}
+                            state={{ from: '/creators' }}
+                          >
+                            {creator.name}
+                          </Link>
                         )}
                         {creator.level && (
                           <span

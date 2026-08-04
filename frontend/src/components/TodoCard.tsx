@@ -32,6 +32,7 @@ function TodoCard({ item, relationshipStatus }: TodoCardProps) {
       <Link
         className="todo-card__card-link"
         to={`/creator/${item.id}`}
+        state={{ from: '/dashboard' }}
         aria-label={`查看 ${item.influencerName} 的达人详情`}
       />
 
