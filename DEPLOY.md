@@ -4,6 +4,20 @@
 `frontend/dist/client`，worker 脚本在 `frontend/dist/server/index.js`，由
 `npm run build` 一次生成。
 
+## 当前状态
+
+已经做完的：
+
+- `frontend/wrangler.toml`：部署配置，两条关键设置见下文。
+- `frontend/migrations/0001_initial_schema.sql`：D1 第一阶段建表语句，已用 sqlite3
+  验证过约束和查询计划，但**还没有在任何 Cloudflare 账号上真正建库**。
+
+还没做的，都列在文末的「待办」一节。
+
+有一个临时部署跑在 `loom.huaiyuanyao.workers.dev` 上，是手动 `wrangler deploy` 上去的，
+不接 GitHub、也没有数据库。正式部署跑起来之后应该把它删掉（`npx wrangler delete`），
+避免线上同时存在两份不同步的代码。
+
 ## 首次配置
 
 需要一个 Cloudflare 账号（免费版足够）。
@@ -98,24 +112,107 @@ const { results } = await env.DB
   .all()
 ```
 
-### 还没做的部分
-
-D1 只能从 worker 访问，浏览器直连不了。所以还需要：
-
-1. 在 `worker/index.js` 里加 `/api/*` 路由（`run_worker_first = true` 已经保证所有请求
-   都会进 worker，配置不用再动）。
-2. 把 `frontend/src/lib/creatorStore.ts` 的 localStorage 读写换成调这些 API。
-   那个文件已经把持久化收拢在一处，页面调用的接口不用动。
-3. 认证。D1 不带用户体系，`users` 表需要自己接。内部工具最省事的做法是
-   Cloudflare Access，worker 能直接从请求头拿到已认证身份，不用写登录流程——
-   但 Access 需要自定义域名，`workers.dev` 上用不了。
-
 ## 常见问题
 
 **构建失败、提示 Node 版本**：Vite 8 需要 Node 20+。在构建设置里加环境变量
 `NODE_VERSION=22`。
 
-**接入数据库之后**：Supabase 的 key 是构建期注入的，要在 Cloudflare 的构建环境变量
-里填 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`，否则自动构建出来的包连不上
-数据库。anon key 本身是设计成公开的，安全性依赖 Supabase 的 RLS 策略——上公网前
-必须先把 RLS 配好。
+**`no such table`**：迁移只应用到了本地，漏了 `--remote`。
+
+**部署报找不到 D1 数据库**：`wrangler.toml` 里的 `database_id` 属于另一个 Cloudflare
+账号。每个账号都要自己 `wrangler d1 create`。
+
+**改完部署后行为还是旧的**：Cloudflare 边缘缓存。加个 `?cb=1` 之类的参数确认，别急着
+改代码——之前排查 SPA 回退时就被这个误导过一次。
+
+---
+
+# 待办
+
+按依赖顺序排列。第 1 步之前，其余都做不了。
+
+## 1. 建库并接上 binding
+
+见上面「数据库」一节。做完这步 `env.DB` 才存在。
+
+## 2. 在 worker 里加 `/api/*` 路由
+
+D1 只能从 worker 访问，浏览器直连不了，所以必须有一层 API。
+`run_worker_first = true` 已经保证所有请求都会进 worker，配置不用动，
+在 `frontend/worker/index.js` 现有逻辑之前拦一下前缀即可：
+
+```js
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+
+    if (url.pathname.startsWith('/api/')) {
+      return handleApi(request, env, url)
+    }
+
+    // ……以下是现有的静态资源 / og 改写逻辑
+  },
+}
+```
+
+按设计文档第七节，第一阶段需要打通「达人入库 → 合作推进 → 今日待办 → 任务完成」
+四条闭环，对应的端点大致是 `creators` 的增改查、`collaborations` 的创建和推进阶段、
+`tasks` 的今日列表和完成动作。
+
+写查询时**一律用 `prepare` + `bind`，不要拼字符串**。
+
+## 3. 把前端的三处数据源换成 API
+
+现在有三份互相独立的数据，都要迁到数据库：
+
+| 现状 | 位置 | 迁移目标 |
+| --- | --- | --- |
+| localStorage + 种子数据 | `src/lib/creatorStore.ts` | `creators` API |
+| 静态数组 | `src/data/collaborations.ts` | `collaborations` 表 |
+| 静态数组 | `src/data/todoItems.ts` | `tasks` 表 |
+
+`creatorStore.ts` 最好改：它已经把所有读写收拢在一个文件里，页面用的
+`useCreators` / `createCreator` / `updateCreator` / `removeCreator` 四个接口可以保持不变，
+只把内部实现从 localStorage 换成 fetch。
+
+`todoItems.ts` 改动最大：现在的静态待办没有截止时间和优先级，而 Dashboard 的排序
+规则依赖这两个字段（`tasks.due_at` 和 `tasks.priority`）。而且现在「点击完成」是纯前端
+状态，刷新就回来了，要改成落库。
+
+种子数据（`src/data/creators.ts` 里那批达人）可以用
+`wrangler d1 execute loom --remote --file=...` 一次性导入。注意数据库里存的是英文代码，
+比如 `待合作` → `prospect`、`内容质量好` → `content_quality`，映射关系见迁移文件里的
+CHECK 约束。
+
+## 4. 认证
+
+D1 不带用户体系，`users` 表现在没有任何东西往里写，而 `creators.owner_user_id`、
+`tasks.assigned_to_user_id` 都是 NOT NULL 外键——**没有认证就没法插入任何业务数据**。
+
+最省事的做法是 Cloudflare Access（Zero Trust）：在域名前面加一道登录墙，worker 直接从
+请求头拿到已认证的身份，不用自己写登录流程，免费额度 50 人。
+
+但 **Access 需要自定义域名，`workers.dev` 上用不了**。所以如果走这条路，买域名这一步
+要提前到这里。域名在 Cloudflare Registrar 按成本价买，`.com` 十几美元一年，注册完就已经
+在 Cloudflare 里，DNS 不用另配。绑定时在 `wrangler.toml` 里加：
+
+```toml
+routes = [
+  { pattern = "loom.你的域名.com", custom_domain = true }
+]
+```
+
+## 5. 遗留问题
+
+**`relationship_events.event_type` 的取值范围没定死。** 迁移里按设计文档放了五个值
+（`sample_sent` / `delivered` / `guide_sent` / `ad_code_requested` / `review_done`），
+但文档原文写的是「等」，说明没穷举。现在加新事件类型要走一次迁移。如果事件类型
+还会频繁变，可以去掉那个 CHECK 改成应用层校验。
+
+**`worker/index.js` 里有一段死代码。** 那个 `if (response.status === 404 …)` 的 SPA 回退
+分支永远进不去——`not_found_handling` 已经在它之前把未命中路径处理掉了。留着不影响
+运行，只是会让人误以为回退逻辑靠它。og 改写那部分仍然有效、仍然需要
+`run_worker_first`，别一起删掉。
+
+**第二阶段的两张表。** `contents` 和 `creator_snapshots` 还没写迁移。达人详情页的
+GMV、播放量、互动率这些指标要等它们落地之后才能真正由数据聚合出来，现在页面上是写死的。
