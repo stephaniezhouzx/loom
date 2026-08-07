@@ -66,6 +66,50 @@ curl -s "$U/?cb=1" | grep -o 'og:image" content="[^"]*"'              # 应为�
 curl -s -o /dev/null -w '%{http_code}\n' "$U/og.png"                  # 应为 200
 ```
 
+## 数据库
+
+用 Cloudflare D1（托管 SQLite），通过 binding 注入 worker，没有连接串也没有密码。
+
+第一阶段的建表语句在 `frontend/migrations/0001_initial_schema.sql`，覆盖设计文档里的
+`users` / `creators` / `collaborations` / `tasks` / `relationship_events` 五张表。
+
+**`database_id` 是账号内唯一的**，所以数据库必须由实际部署账号的持有者创建：
+
+```bash
+cd frontend
+npx wrangler d1 create loom          # 输出 database_id
+```
+
+把输出的 id 填进 `wrangler.toml` 里那段被注释掉的 `[[d1_databases]]`，取消注释，然后：
+
+```bash
+npx wrangler d1 migrations apply loom --local    # 先在本地库验证
+npx wrangler d1 migrations apply loom --remote   # 再应用到线上
+```
+
+漏掉 `--remote` 是最常见的失误：本地建好了、线上还是空的，部署后报 `no such table`。
+
+worker 里这样查（**一定要用 prepare + bind，不要拼字符串**，否则就是 SQL 注入）：
+
+```js
+const { results } = await env.DB
+  .prepare('SELECT * FROM creators WHERE owner_user_id = ? AND archived_at IS NULL')
+  .bind(userId)
+  .all()
+```
+
+### 还没做的部分
+
+D1 只能从 worker 访问，浏览器直连不了。所以还需要：
+
+1. 在 `worker/index.js` 里加 `/api/*` 路由（`run_worker_first = true` 已经保证所有请求
+   都会进 worker，配置不用再动）。
+2. 把 `frontend/src/lib/creatorStore.ts` 的 localStorage 读写换成调这些 API。
+   那个文件已经把持久化收拢在一处，页面调用的接口不用动。
+3. 认证。D1 不带用户体系，`users` 表需要自己接。内部工具最省事的做法是
+   Cloudflare Access，worker 能直接从请求头拿到已认证身份，不用写登录流程——
+   但 Access 需要自定义域名，`workers.dev` 上用不了。
+
 ## 常见问题
 
 **构建失败、提示 Node 版本**：Vite 8 需要 Node 20+。在构建设置里加环境变量

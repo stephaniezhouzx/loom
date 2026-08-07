@@ -13,4 +13,13 @@ not_found_handling = "single-page-application"
 # worker/index.js 是按「所有请求的入口」写的：它自己调 env.ASSETS.fetch，
 # 再做 SPA 回退和 og:image 绝对化。默认情况下能命中静态资源的请求会跳过 worker，
 # 那样 `/` 上的 og 改写就不会触发，所以这里让 worker 先跑。
+# 后续的 /api/* 路由也依赖这一条。
 run_worker_first = true
+
+# D1 数据库。迁移文件已经在 frontend/migrations/ 下，但 database_id 是账号内唯一的，
+# 必须由部署账号的持有者执行 `npx wrangler d1 create loom` 生成，再把 id 填进来并
+# 取消下面三行的注释。详见 DEPLOY.md 的「数据库」一节。
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "loom"
+# database_id = ""
