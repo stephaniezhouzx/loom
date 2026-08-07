@@ -1,0 +1,16 @@
+name = "loom"
+main = "dist/server/index.js"
+compatibility_date = "2026-08-06"
+
+[assets]
+directory = "./dist/client"
+binding = "ASSETS"
+# BrowserRouter 的深链接（/creator/xxx）必须回退到 index.html。
+# 交给平台处理，未命中的路径直接以 200 返回 index.html；
+# 不要依赖 worker 里手写的 env.ASSETS.fetch('/index.html')，那条路会被
+# 静态资源的默认 html_handling 规范化成重定向，拿不到 HTML。
+not_found_handling = "single-page-application"
+# worker/index.js 是按「所有请求的入口」写的：它自己调 env.ASSETS.fetch，
+# 再做 SPA 回退和 og:image 绝对化。默认情况下能命中静态资源的请求会跳过 worker，
+# 那样 `/` 上的 og 改写就不会触发，所以这里让 worker 先跑。
+run_worker_first = true
