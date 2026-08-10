@@ -1,0 +1,2 @@
+# This file is for local Workers development only. Do not commit frontend/.dev.vars.
+DEV_USER_ID=loom-dev-user

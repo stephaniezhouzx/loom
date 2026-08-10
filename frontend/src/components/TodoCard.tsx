@@ -2,16 +2,19 @@ import { Link } from 'react-router-dom'
 
 export type TodoItem = {
   id: string
+  creatorId: string
   influencerName: string
   influencerLevel: string
   task: string
   reason: string
   owner: string
+  relationshipStatus: string
 }
 
 type TodoCardProps = {
   item: TodoItem
-  relationshipStatus: string
+  onComplete: (id: string) => void
+  isCompleting?: boolean
 }
 
 const ownerTitles: Record<string, string> = {
@@ -23,7 +26,7 @@ const ownerTitles: Record<string, string> = {
   Iris: 'Iris · BD',
 }
 
-function TodoCard({ item, relationshipStatus }: TodoCardProps) {
+function TodoCard({ item, onComplete, isCompleting = false }: TodoCardProps) {
   const ownerDisplay = ownerTitles[item.owner] ?? `${item.owner} · BD`
   const levelTone = item.influencerLevel.slice(0, 1).toLowerCase()
 
@@ -31,7 +34,7 @@ function TodoCard({ item, relationshipStatus }: TodoCardProps) {
     <article className="todo-card">
       <Link
         className="todo-card__card-link"
-        to={`/creator/${item.id}`}
+        to={`/creator/${item.creatorId}`}
         state={{ from: '/dashboard' }}
         aria-label={`查看 ${item.influencerName} 的达人详情`}
       />
@@ -47,7 +50,7 @@ function TodoCard({ item, relationshipStatus }: TodoCardProps) {
               {item.influencerLevel}
             </span>
           </div>
-          <p className="todo-card__status">{relationshipStatus}</p>
+          <p className="todo-card__status">{item.relationshipStatus}</p>
         </div>
       </div>
 
@@ -63,8 +66,13 @@ function TodoCard({ item, relationshipStatus }: TodoCardProps) {
           <button type="button" className="card-action card-action-secondary">
             联系达人
           </button>
-          <button type="button" className="card-action card-action-primary">
-            完成
+          <button
+            type="button"
+            className="card-action card-action-primary"
+            disabled={isCompleting}
+            onClick={() => onComplete(item.id)}
+          >
+            {isCompleting ? '处理中' : '完成'}
           </button>
         </div>
       </div>

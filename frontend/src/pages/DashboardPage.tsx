@@ -1,16 +1,37 @@
+import { useState } from 'react'
 import TodoCard from '../components/TodoCard.tsx'
-import { todoItems } from '../data/todoItems.ts'
-
-const relationshipStatuses = [
-  '直播合作 · 筹备中',
-  '样品寄送 · 已签收',
-  '广告投放 · 待申请',
-  '内容复盘 · 待确认',
-]
+import { completeTask, refreshTasks, useTodayTasks } from '../lib/taskStore.ts'
 
 const username = 'Stephanie'
 
 function DashboardPage() {
+  const todoItems = useTodayTasks()
+  const [completingTaskId, setCompletingTaskId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const handleComplete = async (taskId: string) => {
+    setCompletingTaskId(taskId)
+    setError('')
+
+    try {
+      await completeTask(taskId)
+    } catch {
+      setError('任务暂时无法完成，请稍后再试。')
+    } finally {
+      setCompletingTaskId(null)
+    }
+  }
+
+  const handleRefresh = async () => {
+    setError('')
+
+    try {
+      await refreshTasks()
+    } catch {
+      setError('暂时无法同步数据，请稍后再试。')
+    }
+  }
+
   return (
     <main className="dashboard-page">
       <section className="dashboard-shell">
@@ -25,7 +46,11 @@ function DashboardPage() {
           </div>
 
           <div className="dashboard-actions">
-            <button type="button" className="toolbar-button toolbar-button-primary">
+            <button
+              type="button"
+              className="toolbar-button toolbar-button-primary"
+              onClick={() => void handleRefresh()}
+            >
               同步数据
             </button>
             <button type="button" className="toolbar-button toolbar-button-secondary">
@@ -43,14 +68,15 @@ function DashboardPage() {
             <span className="section-count">{todoItems.length} 项待跟进</span>
           </div>
 
+          {error && <p role="alert">{error}</p>}
+
           <div className="todo-list">
-            {todoItems.map((item, index) => (
+            {todoItems.map((item) => (
               <TodoCard
-                key={`${item.influencerName}-${item.task}`}
+                key={item.id}
                 item={item}
-                relationshipStatus={
-                  relationshipStatuses[index % relationshipStatuses.length]
-                }
+                isCompleting={completingTaskId === item.id}
+                onComplete={(taskId) => void handleComplete(taskId)}
               />
             ))}
           </div>

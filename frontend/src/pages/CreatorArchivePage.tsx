@@ -177,7 +177,7 @@ function CreatorArchivePage() {
     setCreatorFormError('')
   }
 
-  const handleSubmitCreator = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmitCreator = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
     if (dialog === null) {
@@ -214,21 +214,35 @@ function CreatorArchivePage() {
     }
 
     if (dialog.mode === 'edit') {
-      updateCreator(dialog.id, {
-        ...draft,
-        stage: creatorForm.stage,
-        level: creatorForm.level || null,
-      })
+      try {
+        await updateCreator(dialog.id, {
+          ...draft,
+          stage: creatorForm.stage,
+          level: creatorForm.level || null,
+        })
+      } catch {
+        setCreatorFormError('暂时无法保存，请稍后再试')
+        return
+      }
     } else {
-      createCreator(draft)
+      try {
+        await createCreator(draft)
+      } catch {
+        setCreatorFormError('暂时无法添加达人，请稍后再试')
+        return
+      }
     }
 
     closeCreatorDialog()
   }
 
-  const handleRemoveCreator = (id: string) => {
-    removeCreator(id)
-    setPendingDeleteId(null)
+  const handleRemoveCreator = async (id: string) => {
+    try {
+      await removeCreator(id)
+      setPendingDeleteId(null)
+    } catch {
+      setCreatorFormError('暂时无法删除达人，请稍后再试')
+    }
   }
 
   return (
@@ -420,7 +434,7 @@ function CreatorArchivePage() {
                         <button
                           type="button"
                           className="archive-card__action archive-card__action--danger"
-                          onClick={() => handleRemoveCreator(creator.id)}
+                          onClick={() => void handleRemoveCreator(creator.id)}
                         >
                           确认移除
                         </button>

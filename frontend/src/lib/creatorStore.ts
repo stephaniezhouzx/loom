@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import {
   creators as seedCreators,
   type CollaborationStage,
@@ -7,28 +7,101 @@ import {
   type CreatorLevel,
   type FollowReason,
 } from '../data/creators.ts'
+import { apiRequest } from './apiClient.ts'
 
-/**
- * 达人数据的持久层。
- *
- * 单人使用场景下数据直接存在浏览器 localStorage 里，不需要服务器。
- * 所有读写都收拢在这个文件：之后换成真正的数据库，只替换这里的实现，
- * 页面调用的 useCreators / createCreator / updateCreator / removeCreator 不用动。
- */
+type ApiCreator = {
+  id: string
+  name: string
+  profileUrl: string
+  category: string
+  relationshipStage: 'prospect' | 'first_collab' | 'ongoing'
+  level: CreatorLevel | null
+  followReason: 'content_quality' | 'similar_product_sales' | 'both' | 'other' | null
+  followReasonDetail: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+  ownerName: string
+  collaborationCount: number
+}
 
-const STORAGE_KEY = 'loom.creators.v1'
+type CreatorPayload = {
+  name: string
+  profileUrl: string
+  category: CreatorCategory
+  relationshipStage: ApiCreator['relationshipStage']
+  level: CreatorLevel | null
+  followReason: NonNullable<ApiCreator['followReason']>
+  followReasonDetail?: string
+  notes?: string
+}
 
-function read(): Creator[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as Creator[]) : seedCreators
-  } catch {
-    // 读取或解析失败时退回种子数据，不让整页崩掉
-    return seedCreators
+const stageLabels: Record<ApiCreator['relationshipStage'], CollaborationStage> = {
+  prospect: '待合作',
+  first_collab: '初次合作',
+  ongoing: '持续合作',
+}
+
+const stageValues: Record<CollaborationStage, ApiCreator['relationshipStage']> = {
+  待合作: 'prospect',
+  初次合作: 'first_collab',
+  持续合作: 'ongoing',
+}
+
+const followReasonLabels: Record<NonNullable<ApiCreator['followReason']>, FollowReason> = {
+  content_quality: '内容质量好',
+  similar_product_sales: '同类产品出单好',
+  both: '两者都有',
+  other: '其他',
+}
+
+const followReasonValues: Record<FollowReason, NonNullable<ApiCreator['followReason']>> = {
+  内容质量好: 'content_quality',
+  同类产品出单好: 'similar_product_sales',
+  两者都有: 'both',
+  其他: 'other',
+}
+
+function toCreator(record: ApiCreator): Creator {
+  return {
+    id: record.id,
+    name: record.name,
+    level: record.level,
+    stage: stageLabels[record.relationshipStage],
+    category: record.category as CreatorCategory,
+    collaborations: Number(record.collaborationCount),
+    gmv: null,
+    tiktokUrl: record.profileUrl,
+    followReason: record.followReason
+      ? followReasonLabels[record.followReason]
+      : undefined,
+    followReasonDetail: record.followReasonDetail ?? undefined,
+    notes: record.notes ?? undefined,
+    joinedAt: record.createdAt,
+    addedBy: record.ownerName,
+    lastActiveAt: record.updatedAt,
   }
 }
 
-let snapshot = read()
+function toPayload(
+  draft: CreatorDraft,
+  stage: CollaborationStage,
+  level: CreatorLevel | null,
+): CreatorPayload {
+  return {
+    name: draft.name,
+    profileUrl: draft.tiktokUrl,
+    category: draft.category,
+    relationshipStage: stageValues[stage],
+    level: stage === '待合作' ? null : level,
+    followReason: followReasonValues[draft.followReason],
+    followReasonDetail: draft.followReasonDetail,
+    notes: draft.notes,
+  }
+}
+
+let snapshot = seedCreators
+let isLoading = false
 const listeners = new Set<() => void>()
 
 function notify() {
@@ -37,13 +110,6 @@ function notify() {
 
 function write(next: Creator[]) {
   snapshot = next
-
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // 无痕模式或空间不足时写入会失败，此时至少保住内存里的改动
-  }
-
   notify()
 }
 
@@ -59,23 +125,16 @@ function getSnapshot() {
   return snapshot
 }
 
-// 多个标签页之间保持同步
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY) {
-      snapshot = read()
-      notify()
-    }
-  })
-}
+export async function refreshCreators() {
+  if (isLoading) return
 
-function createId(name: string) {
-  const slug = name
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9一-鿿]+/g, '-')
-    .replace(/^-|-$/g, '')
-
-  return `${slug}-${Date.now()}`
+  isLoading = true
+  try {
+    const response = await apiRequest<{ creators: ApiCreator[] }>('/api/creators')
+    write(response.creators.map(toCreator))
+  } finally {
+    isLoading = false
+  }
 }
 
 export type CreatorDraft = {
@@ -92,69 +151,62 @@ export type CreatorEdit = CreatorDraft & {
   level: CreatorLevel | null
 }
 
-/** 读：订阅达人库，数据变化时组件自动重渲染。 */
 export function useCreators() {
+  useEffect(() => {
+    void refreshCreators().catch(() => undefined)
+  }, [])
+
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
-/** 读：按 id 取单个达人。 */
 export function useCreator(id: string) {
   return useCreators().find((creator) => creator.id === id)
 }
 
-/** 增：新达人一律是「待合作 · 未评级」，合作发生后才评级。 */
-export function createCreator(draft: CreatorDraft): Creator {
-  const now = new Date().toISOString()
-  const creator: Creator = {
-    id: createId(draft.name),
-    name: draft.name,
-    level: null,
-    stage: '待合作',
-    category: draft.category,
-    collaborations: 0,
-    gmv: null,
-    tiktokUrl: draft.tiktokUrl,
-    followReason: draft.followReason,
-    followReasonDetail: draft.followReasonDetail,
-    notes: draft.notes,
-    joinedAt: now,
-    addedBy: 'Stephanie',
-    lastActiveAt: now,
-  }
+export async function createCreator(draft: CreatorDraft) {
+  const response = await apiRequest<{ creator: ApiCreator }>('/api/creators', {
+    method: 'POST',
+    body: JSON.stringify(toPayload(draft, '待合作', null)),
+  })
+  const creator = toCreator(response.creator)
 
-  write([...snapshot, creator])
-
+  write([creator, ...snapshot])
   return creator
 }
 
-/** 改：待合作的达人不评级，这条产品规则在写入时兜底。 */
-export function updateCreator(id: string, patch: Partial<CreatorEdit>) {
-  write(
-    snapshot.map((creator) => {
-      if (creator.id !== id) {
-        return creator
-      }
+export async function updateCreator(id: string, patch: Partial<CreatorEdit>) {
+  const existing = snapshot.find((creator) => creator.id === id)
+  if (!existing) return undefined
 
-      const merged = { ...creator, ...patch, lastActiveAt: new Date().toISOString() }
+  const merged = { ...existing, ...patch }
+  const response = await apiRequest<{ creator: ApiCreator }>(`/api/creators/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(
+      toPayload(
+        {
+          name: merged.name,
+          category: merged.category,
+          tiktokUrl: merged.tiktokUrl,
+          followReason: merged.followReason ?? '其他',
+          followReasonDetail: merged.followReasonDetail,
+          notes: merged.notes,
+        },
+        merged.stage,
+        merged.level,
+      ),
+    ),
+  })
+  const creator = toCreator(response.creator)
 
-      return merged.stage === '待合作' ? { ...merged, level: null } : merged
-    }),
-  )
+  write(snapshot.map((item) => (item.id === id ? creator : item)))
+  return creator
 }
 
-/** 删 */
-export function removeCreator(id: string) {
+export async function removeCreator(id: string) {
+  await apiRequest<void>(`/api/creators/${id}`, { method: 'DELETE' })
   write(snapshot.filter((creator) => creator.id !== id))
 }
 
-/** 清空本地改动，回到种子数据。 */
 export function resetCreators() {
-  try {
-    localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // 忽略：下面仍然会把内存快照复位
-  }
-
-  snapshot = seedCreators
-  notify()
+  void refreshCreators().catch(() => undefined)
 }
