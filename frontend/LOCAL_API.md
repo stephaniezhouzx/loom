@@ -1,6 +1,6 @@
 # 本地 API 测试
 
-这套 API 只会在配置 `DEV_USER_ID` 后工作。线上环境不要配置这个变量；正式上线前必须换成真正的登录校验。
+这套 API 只会在配置 `DEV_USER_ID` 后工作。线上环境不要配置这个变量；正式上线时必须配置 Cloudflare Access 的 `POLICY_AUD` 和 `TEAM_DOMAIN`，由 Worker 验证登录令牌。
 
 在 `frontend` 目录执行以下步骤：
 

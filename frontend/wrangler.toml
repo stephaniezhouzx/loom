@@ -2,6 +2,10 @@ name = "loom"
 main = "dist/server/index.js"
 compatibility_date = "2026-08-06"
 
+[vars]
+POLICY_AUD = "13be87b1ee3e6e73bc1a5791dd80ad0d08fdc07f898737ce93c819eae6029253"
+TEAM_DOMAIN = "https://stephaniezhouzx-loom.cloudflareaccess.com"
+
 [assets]
 directory = "./dist/client"
 binding = "ASSETS"

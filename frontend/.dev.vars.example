@@ -1,2 +1,3 @@
 # This file is for local Workers development only. Do not commit frontend/.dev.vars.
+# Production requests must use Cloudflare Access, never DEV_USER_ID.
 DEV_USER_ID=loom-dev-user

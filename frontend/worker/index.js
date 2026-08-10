@@ -1,3 +1,5 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose'
+
 const HTML_CONTENT_TYPE = 'text/html'
 
 const relationshipStages = new Set(['prospect', 'first_collab', 'ongoing'])
@@ -8,6 +10,7 @@ const followReasons = new Set([
   'both',
   'other',
 ])
+const accessJwkSets = new Map()
 
 function json(data, status = 200) {
   return Response.json(data, { status })
@@ -21,28 +24,70 @@ function getDevUserId(env) {
   return env.DEV_USER_ID || null
 }
 
-async function getCurrentUser(env) {
+function getAccessJwkSet(teamDomain) {
+  let jwkSet = accessJwkSets.get(teamDomain)
+
+  if (!jwkSet) {
+    jwkSet = createRemoteJWKSet(
+      new URL(`${teamDomain.replace(/\/$/, '')}/cdn-cgi/access/certs`),
+    )
+    accessJwkSets.set(teamDomain, jwkSet)
+  }
+
+  return jwkSet
+}
+
+async function getCurrentUser(request, env) {
   const userId = getDevUserId(env)
 
-  if (!userId) {
+  if (userId) {
+    const user = await env.DB.prepare(
+      'SELECT id, name FROM users WHERE id = ? AND is_active = 1',
+    )
+      .bind(userId)
+      .first()
+
+    return user
+  }
+
+  if (!env.POLICY_AUD || !env.TEAM_DOMAIN) {
     return null
   }
 
-  return env.DB.prepare(
-    'SELECT id, name FROM users WHERE id = ? AND is_active = 1',
-  )
-    .bind(userId)
-    .first()
+  const token = request.headers.get('cf-access-jwt-assertion')
+  if (!token) {
+    return null
+  }
+
+  try {
+    const { payload } = await jwtVerify(token, getAccessJwkSet(env.TEAM_DOMAIN), {
+      issuer: env.TEAM_DOMAIN,
+      audience: env.POLICY_AUD,
+    })
+    const email = optionalText(payload.email)?.toLocaleLowerCase()
+
+    if (!email) {
+      return null
+    }
+
+    return env.DB.prepare(
+      'SELECT id, name FROM users WHERE email = ? AND is_active = 1',
+    )
+      .bind(email)
+      .first()
+  } catch {
+    return null
+  }
 }
 
-async function requireCurrentUser(env) {
-  const user = await getCurrentUser(env)
+async function requireCurrentUser(request, env) {
+  const user = await getCurrentUser(request, env)
 
   if (!user) {
     return {
       response: error(
-        'API is disabled until a local development user is configured. See LOCAL_API.md.',
-        503,
+        'You must sign in with an authorized Loom account.',
+        403,
       ),
     }
   }
@@ -383,7 +428,7 @@ async function completeTask(env, user, taskId) {
 async function handleApi(request, env, url) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 })
 
-  const authenticated = await requireCurrentUser(env)
+  const authenticated = await requireCurrentUser(request, env)
   if (authenticated.response) return authenticated.response
 
   const { user } = authenticated
