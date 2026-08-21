@@ -192,12 +192,9 @@ const creatorProfiles: Record<string, CreatorProfile> = {
   },
 }
 
-const fallbackProfile = creatorProfiles['mia-chen']
-
 const categoryPlatforms: Record<CreatorCategory, string> = {
-  CRDC: 'TikTok',
-  厨具: 'TikTok',
-  其他: 'TikTok',
+  框类: 'TikTok',
+  厨房用品: 'TikTok',
 }
 
 const profileCurrencyFormatter = new Intl.NumberFormat('zh-CN', {
@@ -305,17 +302,41 @@ function mergeProfile(
 function CreatorProfilePage() {
   const { id = '' } = useParams()
   const location = useLocation()
-  const record = useCreator(id)
-  const creator = record
-    ? mergeProfile(createArchiveProfile(record), creatorProfiles[id])
-    : (creatorProfiles[id] ?? fallbackProfile)
-  const relationshipLabel = creator.level
-    ? `${creator.level} · ${creator.relationshipStatus}`
-    : creator.relationshipStatus
+  const { creator: record, isLoading, hasError } = useCreator(id)
   const sourceState = location.state as { from?: string } | null
   const isFromDashboard = sourceState?.from === '/dashboard'
   const backTarget = isFromDashboard ? '/dashboard' : '/creators'
   const backLabel = isFromDashboard ? '返回今日关注' : '返回达人库'
+
+  if (isLoading || !record) {
+    return (
+      <main className="profile-page">
+        <section className="profile-shell">
+          <nav className="profile-nav" aria-label="达人档案导航">
+            <Link className="profile-back-link" to={backTarget}>
+              <span aria-hidden="true">←</span>
+              {backLabel}
+            </Link>
+          </nav>
+
+          <section className="profile-history-block" aria-live="polite">
+            <p className="profile-history__empty">
+              {isLoading
+                ? '正在读取这位达人的真实档案…'
+                : hasError
+                  ? '暂时无法读取这位达人的档案，请返回后重试。'
+                  : '没有找到这位达人的档案。'}
+            </p>
+          </section>
+        </section>
+      </main>
+    )
+  }
+
+  const creator = mergeProfile(createArchiveProfile(record), creatorProfiles[id])
+  const relationshipLabel = creator.level
+    ? `${creator.level} · ${creator.relationshipStatus}`
+    : creator.relationshipStatus
 
   return (
     <main className="profile-page">

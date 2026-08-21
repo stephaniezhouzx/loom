@@ -1,10 +1,11 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   creators as seedCreators,
   type CollaborationStage,
   type Creator,
   type CreatorCategory,
   type CreatorLevel,
+  type CreatorStore,
   type FollowReason,
 } from '../data/creators.ts'
 import { apiRequest } from './apiClient.ts'
@@ -13,7 +14,9 @@ type ApiCreator = {
   id: string
   name: string
   profileUrl: string
+  whatsappPhone: string | null
   category: string
+  store: CreatorStore
   relationshipStage: 'prospect' | 'first_collab' | 'ongoing'
   level: CreatorLevel | null
   followReason: 'content_quality' | 'similar_product_sales' | 'both' | 'other' | null
@@ -21,6 +24,10 @@ type ApiCreator = {
   notes: string | null
   createdAt: string
   updatedAt: string
+  latestOrderCount: number | null
+  latestGmv: number | null
+  latestWindowType: '7d' | '30d' | 'custom' | null
+  latestVerifiedAt: string | null
   ownerName: string
   collaborationCount: number
 }
@@ -28,7 +35,9 @@ type ApiCreator = {
 type CreatorPayload = {
   name: string
   profileUrl: string
+  whatsappPhone?: string
   category: CreatorCategory
+  store: CreatorStore
   relationshipStage: ApiCreator['relationshipStage']
   level: CreatorLevel | null
   followReason: NonNullable<ApiCreator['followReason']>
@@ -69,9 +78,15 @@ function toCreator(record: ApiCreator): Creator {
     level: record.level,
     stage: stageLabels[record.relationshipStage],
     category: record.category as CreatorCategory,
+    store: record.store,
     collaborations: Number(record.collaborationCount),
-    gmv: null,
+    gmv: record.latestGmv === null ? null : Number(record.latestGmv),
+    latestOrderCount:
+      record.latestOrderCount === null ? null : Number(record.latestOrderCount),
+    latestWindowType: record.latestWindowType,
+    latestVerifiedAt: record.latestVerifiedAt,
     tiktokUrl: record.profileUrl,
+    whatsappPhone: record.whatsappPhone ?? undefined,
     followReason: record.followReason
       ? followReasonLabels[record.followReason]
       : undefined,
@@ -91,7 +106,9 @@ function toPayload(
   return {
     name: draft.name,
     profileUrl: draft.tiktokUrl,
+    whatsappPhone: draft.whatsappPhone,
     category: draft.category,
+    store: draft.store,
     relationshipStage: stageValues[stage],
     level: stage === '待合作' ? null : level,
     followReason: followReasonValues[draft.followReason],
@@ -140,7 +157,9 @@ export async function refreshCreators() {
 export type CreatorDraft = {
   name: string
   category: CreatorCategory
+  store: CreatorStore
   tiktokUrl: string
+  whatsappPhone?: string
   followReason: FollowReason
   followReasonDetail?: string
   notes?: string
@@ -160,7 +179,40 @@ export function useCreators() {
 }
 
 export function useCreator(id: string) {
-  return useCreators().find((creator) => creator.id === id)
+  const [state, setState] = useState<{
+    creator: Creator | null
+    isLoading: boolean
+    hasError: boolean
+  }>({ creator: null, isLoading: true, hasError: false })
+
+  useEffect(() => {
+    let isActive = true
+
+    if (!id) {
+      setState({ creator: null, isLoading: false, hasError: true })
+      return () => {
+        isActive = false
+      }
+    }
+
+    setState({ creator: null, isLoading: true, hasError: false })
+
+    void apiRequest<{ creator: ApiCreator }>(`/api/creators/${encodeURIComponent(id)}`)
+      .then((response) => {
+        if (!isActive) return
+        setState({ creator: toCreator(response.creator), isLoading: false, hasError: false })
+      })
+      .catch(() => {
+        if (!isActive) return
+        setState({ creator: null, isLoading: false, hasError: true })
+      })
+
+    return () => {
+      isActive = false
+    }
+  }, [id])
+
+  return state
 }
 
 export async function createCreator(draft: CreatorDraft) {
@@ -186,7 +238,9 @@ export async function updateCreator(id: string, patch: Partial<CreatorEdit>) {
         {
           name: merged.name,
           category: merged.category,
+          store: merged.store,
           tiktokUrl: merged.tiktokUrl,
+          whatsappPhone: merged.whatsappPhone,
           followReason: merged.followReason ?? '其他',
           followReasonDetail: merged.followReasonDetail,
           notes: merged.notes,

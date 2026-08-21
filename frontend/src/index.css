@@ -245,6 +245,43 @@ select {
   margin-bottom: 24px;
 }
 
+.section-heading__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.data-export-button {
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid rgba(183, 138, 86, 0.46);
+  border-radius: 13px;
+  background: rgba(255, 253, 249, 0.76);
+  color: var(--accent-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.data-export-button:hover:not(:disabled) {
+  border-color: rgba(183, 138, 86, 0.7);
+  background: rgba(245, 232, 214, 0.72);
+  transform: translateY(-1px);
+}
+
+.data-export-button:focus-visible {
+  outline: 2px solid rgba(183, 138, 86, 0.42);
+  outline-offset: 3px;
+}
+
+.data-export-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .section-kicker {
   font-family: var(--font-display);
   margin: 0 0 10px;
@@ -280,6 +317,62 @@ select {
 .todo-list {
   display: grid;
   gap: 18px;
+}
+
+.list-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.list-pagination button {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 253, 249, 0.72);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.74rem;
+}
+
+.list-pagination button:hover:not(:disabled),
+.list-pagination button.is-current {
+  border-color: #d6c0a6;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.list-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.list-pagination__pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 620px) {
+  .list-pagination {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .list-pagination > button {
+    flex: 1;
+  }
+
+  .list-pagination__pages {
+    width: 100%;
+    order: -1;
+  }
 }
 
 .todo-card {
@@ -1024,6 +1117,11 @@ select {
 
   .section-heading {
     align-items: flex-start;
+  }
+
+  .section-heading__actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .todo-card__owner {

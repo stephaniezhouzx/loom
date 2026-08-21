@@ -1,3 +1,5 @@
 frontend/.dev.vars
 frontend/.wrangler/
 frontend/.wrangler-config/
+outputs/
+~$*.docx

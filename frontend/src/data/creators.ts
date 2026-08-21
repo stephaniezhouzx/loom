@@ -1,6 +1,7 @@
 export type CreatorLevel = 'S' | 'A' | 'B' | 'C'
 export type CollaborationStage = '待合作' | '初次合作' | '持续合作'
-export type CreatorCategory = 'CRDC' | '厨具' | '其他'
+export type CreatorCategory = '框类' | '厨房用品'
+export type CreatorStore = 'CRDC' | 'FINE' | 'NORA'
 export type FollowReason =
   | '内容质量好'
   | '同类产品出单好'
@@ -13,9 +14,14 @@ export type Creator = {
   level: CreatorLevel | null
   stage: CollaborationStage
   category: CreatorCategory
+  store: CreatorStore
   collaborations: number
   gmv: number | null
+  latestOrderCount?: number | null
+  latestWindowType?: '7d' | '30d' | 'custom' | null
+  latestVerifiedAt?: string | null
   tiktokUrl: string
+  whatsappPhone?: string
   followReason?: FollowReason
   followReasonDetail?: string
   notes?: string
@@ -31,7 +37,8 @@ export const creators: Creator[] = [
     name: 'Mia Chen',
     level: 'S',
     stage: '持续合作',
-    category: 'CRDC',
+    category: '框类',
+    store: 'CRDC',
     collaborations: 8,
     gmv: 286400,
     tiktokUrl: 'https://www.tiktok.com/@mia.chen',
@@ -44,7 +51,8 @@ export const creators: Creator[] = [
     name: 'Nora Yu',
     level: null,
     stage: '待合作',
-    category: '厨具',
+    category: '厨房用品',
+    store: 'NORA',
     collaborations: 0,
     gmv: null,
     tiktokUrl: 'https://www.tiktok.com/@nora.yu',
@@ -57,7 +65,8 @@ export const creators: Creator[] = [
     name: 'Ryan Wu',
     level: 'A',
     stage: '持续合作',
-    category: '其他',
+    category: '框类',
+    store: 'FINE',
     collaborations: 6,
     gmv: 118900,
     tiktokUrl: 'https://www.tiktok.com/@ryan.wu',
@@ -70,7 +79,8 @@ export const creators: Creator[] = [
     name: 'Aiden Liu',
     level: 'A',
     stage: '初次合作',
-    category: 'CRDC',
+    category: '框类',
+    store: 'CRDC',
     collaborations: 1,
     gmv: 32800,
     tiktokUrl: 'https://www.tiktok.com/@aiden.liu',
@@ -83,7 +93,8 @@ export const creators: Creator[] = [
     name: 'Olivia Qin',
     level: null,
     stage: '待合作',
-    category: '厨具',
+    category: '厨房用品',
+    store: 'NORA',
     collaborations: 0,
     gmv: null,
     tiktokUrl: 'https://www.tiktok.com/@olivia.qin',
@@ -96,7 +107,8 @@ export const creators: Creator[] = [
     name: 'Sophie Lin',
     level: 'B',
     stage: '持续合作',
-    category: '厨具',
+    category: '厨房用品',
+    store: 'NORA',
     collaborations: 3,
     gmv: 52300,
     tiktokUrl: 'https://www.tiktok.com/@sophie.lin',
@@ -109,7 +121,8 @@ export const creators: Creator[] = [
     name: 'Leo Zhou',
     level: 'B',
     stage: '初次合作',
-    category: '其他',
+    category: '框类',
+    store: 'FINE',
     collaborations: 1,
     gmv: 14600,
     tiktokUrl: 'https://www.tiktok.com/@leo.zhou',
@@ -122,7 +135,8 @@ export const creators: Creator[] = [
     name: 'Ella Fang',
     level: null,
     stage: '待合作',
-    category: 'CRDC',
+    category: '框类',
+    store: 'CRDC',
     collaborations: 0,
     gmv: null,
     tiktokUrl: 'https://www.tiktok.com/@ella.fang',
@@ -135,7 +149,8 @@ export const creators: Creator[] = [
     name: 'Kai Song',
     level: 'C',
     stage: '初次合作',
-    category: '其他',
+    category: '框类',
+    store: 'FINE',
     collaborations: 1,
     gmv: 8800,
     tiktokUrl: 'https://www.tiktok.com/@kai.song',

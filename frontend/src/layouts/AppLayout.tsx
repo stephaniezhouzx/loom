@@ -33,18 +33,18 @@ function AppLayout() {
               今日关注
             </Link>
             <Link
-              className={`global-nav__link${isCreators ? ' is-active' : ''}`}
-              to="/creators"
-              aria-current={isCreators ? 'page' : undefined}
-            >
-              达人库
-            </Link>
-            <Link
               className={`global-nav__link${isCollaborations ? ' is-active' : ''}`}
               to="/collaborations"
               aria-current={isCollaborations ? 'page' : undefined}
             >
               合作管理
+            </Link>
+            <Link
+              className={`global-nav__link${isCreators ? ' is-active' : ''}`}
+              to="/creators"
+              aria-current={isCreators ? 'page' : undefined}
+            >
+              达人库
             </Link>
           </nav>
         </div>
@@ -53,6 +53,7 @@ function AppLayout() {
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/samples" element={<Navigate to="/collaborations" replace />} />
         <Route path="/creators" element={<CreatorArchivePage />} />
         <Route path="/collaborations" element={<CollaborationCenterPage />} />
         <Route

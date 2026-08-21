@@ -1,5 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import ExportButton from '../components/ExportButton.tsx'
+import ListPagination from '../components/ListPagination.tsx'
 import {
   createCreator,
   removeCreator,
@@ -10,19 +12,30 @@ import {
   type CollaborationStage,
   type CreatorCategory,
   type CreatorLevel,
+  type CreatorStore,
   type FollowReason,
 } from '../data/creators.ts'
+import { exportCsv } from '../lib/csvExport.ts'
 import './CreatorArchivePage.css'
 
 const levels: Array<'全部' | CreatorLevel> = ['全部', 'S', 'A', 'B', 'C']
 const stages: CollaborationStage[] = ['待合作', '初次合作', '持续合作']
-const categories: CreatorCategory[] = ['CRDC', '厨具', '其他']
+const categories: CreatorCategory[] = ['框类', '厨房用品']
+const stores: CreatorStore[] = ['CRDC', 'FINE', 'NORA']
 const followReasons: FollowReason[] = [
   '内容质量好',
   '同类产品出单好',
   '两者都有',
   '其他',
 ]
+
+const creatorsPerPage = 50
+
+const snapshotWindowLabels = {
+  '7d': '近 7 天',
+  '30d': '近 30 天',
+  custom: '自定义周期',
+}
 
 const levelPriority: Record<CreatorLevel, number> = {
   S: 0,
@@ -31,10 +44,14 @@ const levelPriority: Record<CreatorLevel, number> = {
   C: 3,
 }
 
+type CreatorSort = 'level' | 'registration' | 'activity'
+
 type CreatorFormState = {
   tiktokUrl: string
+  whatsappPhone: string
   name: string
   category: CreatorCategory | ''
+  store: CreatorStore | ''
   followReason: FollowReason | ''
   followReasonDetail: string
   notes: string
@@ -44,8 +61,10 @@ type CreatorFormState = {
 
 const emptyCreatorForm: CreatorFormState = {
   tiktokUrl: '',
+  whatsappPhone: '',
   name: '',
   category: '',
+  store: '',
   followReason: '',
   followReasonDetail: '',
   notes: '',
@@ -75,20 +94,21 @@ const currencyFormatter = new Intl.NumberFormat('zh-CN', {
   maximumFractionDigits: 0,
 })
 
-const activityFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
+function formatCreatorDate(value: string) {
+  const date = new Date(value)
+
+  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : date.toISOString().slice(0, 10)
+}
 
 function CreatorArchivePage() {
   const creatorRecords = useCreators()
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [sort, setSort] = useState<CreatorSort>('level')
   const [level, setLevel] = useState<'全部' | CreatorLevel>('全部')
   const [stage, setStage] = useState<CollaborationStage | null>(null)
   const [category, setCategory] = useState<CreatorCategory | null>(null)
+  const [store, setStore] = useState<CreatorStore | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [dialog, setDialog] = useState<DialogState>(null)
   const [creatorForm, setCreatorForm] =
@@ -107,39 +127,75 @@ function CreatorArchivePage() {
         const matchesLevel = level === '全部' || creator.level === level
         const matchesStage = stage === null || creator.stage === stage
         const matchesCategory = category === null || creator.category === category
-
-        return matchesQuery && matchesLevel && matchesStage && matchesCategory
-      })
-      .sort((left, right) => {
-        const leftPriority =
-          left.level === null ? Number.MAX_SAFE_INTEGER : levelPriority[left.level]
-        const rightPriority =
-          right.level === null
-            ? Number.MAX_SAFE_INTEGER
-            : levelPriority[right.level]
-        const levelDifference = leftPriority - rightPriority
-
-        if (levelDifference !== 0) {
-          return levelDifference
-        }
+        const matchesStore = store === null || creator.store === store
 
         return (
-          new Date(right.lastActiveAt).getTime() -
-          new Date(left.lastActiveAt).getTime()
+          matchesQuery &&
+          matchesLevel &&
+          matchesStage &&
+          matchesCategory &&
+          matchesStore
         )
       })
-  }, [category, creatorRecords, level, query, stage])
+      .sort((left, right) => {
+        if (sort === 'level') {
+          const leftPriority =
+            left.level === null ? Number.MAX_SAFE_INTEGER : levelPriority[left.level]
+          const rightPriority =
+            right.level === null
+              ? Number.MAX_SAFE_INTEGER
+              : levelPriority[right.level]
+          const levelDifference = leftPriority - rightPriority
+
+          if (levelDifference !== 0) {
+            return levelDifference
+          }
+        }
+
+        if (sort === 'activity') {
+          const activityDifference =
+            new Date(right.lastActiveAt).getTime() -
+            new Date(left.lastActiveAt).getTime()
+
+          if (activityDifference !== 0) {
+            return activityDifference
+          }
+        }
+
+        const registrationDifference =
+          new Date(right.joinedAt).getTime() - new Date(left.joinedAt).getTime()
+
+        if (registrationDifference !== 0) {
+          return registrationDifference
+        }
+
+        return left.name.localeCompare(right.name, 'en')
+      })
+  }, [category, creatorRecords, level, query, sort, stage, store])
 
   const activeFilterCount =
-    Number(level !== '全部') + Number(stage !== null) + Number(category !== null)
+    Number(level !== '全部') +
+    Number(stage !== null) +
+    Number(category !== null) +
+    Number(store !== null)
+
+  const totalPages = Math.max(1, Math.ceil(visibleCreators.length / creatorsPerPage))
+  const currentPage = Math.min(page, totalPages)
+  const firstCreatorIndex = (currentPage - 1) * creatorsPerPage
+  const paginatedCreators = visibleCreators.slice(
+    firstCreatorIndex,
+    firstCreatorIndex + creatorsPerPage,
+  )
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [currentPage])
+
+  useEffect(() => {
+    setPage(1)
+  }, [category, level, query, sort, stage, store])
 
   const isEditing = dialog?.mode === 'edit'
-
-  const openCreateDialog = () => {
-    setCreatorForm(emptyCreatorForm)
-    setCreatorFormError('')
-    setDialog({ mode: 'create' })
-  }
 
   const openEditDialog = (id: string) => {
     const record = creatorRecords.find((creator) => creator.id === id)
@@ -150,8 +206,10 @@ function CreatorArchivePage() {
 
     setCreatorForm({
       tiktokUrl: record.tiktokUrl,
+      whatsappPhone: record.whatsappPhone ?? '',
       name: record.name,
       category: record.category,
+      store: record.store,
       followReason: record.followReason ?? '',
       followReasonDetail: record.followReasonDetail ?? '',
       notes: record.notes ?? '',
@@ -187,7 +245,13 @@ function CreatorArchivePage() {
     const tiktokUrl = creatorForm.tiktokUrl.trim()
     const name = creatorForm.name.trim()
 
-    if (!tiktokUrl || !name || !creatorForm.category || !creatorForm.followReason) {
+    if (
+      !tiktokUrl ||
+      !name ||
+      !creatorForm.category ||
+      !creatorForm.store ||
+      !creatorForm.followReason
+    ) {
       setCreatorFormError('请完成所有必填项')
       return
     }
@@ -207,7 +271,9 @@ function CreatorArchivePage() {
     const draft = {
       name,
       tiktokUrl,
+      whatsappPhone: creatorForm.whatsappPhone.trim() || undefined,
       category: creatorForm.category,
+      store: creatorForm.store,
       followReason: creatorForm.followReason,
       followReasonDetail: creatorForm.followReasonDetail.trim() || undefined,
       notes: creatorForm.notes.trim() || undefined,
@@ -250,7 +316,7 @@ function CreatorArchivePage() {
       <section className="archive-shell">
         <header className="archive-header">
           <div className="archive-heading">
-            <p>长期达人关系</p>
+            <p>Long-term creator relationships</p>
             <h1>达人库</h1>
             <span>沉淀每一段值得长期经营的达人关系。</span>
           </div>
@@ -262,7 +328,10 @@ function CreatorArchivePage() {
               <input
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                  setPage(1)
+                }}
                 placeholder="输入达人昵称"
               />
             </label>
@@ -287,14 +356,13 @@ function CreatorArchivePage() {
               </span>
             </button>
 
-            <button
-              type="button"
+            <Link
               className="archive-add-trigger"
-              onClick={openCreateDialog}
+              to="/samples"
             >
               <span aria-hidden="true">＋</span>
-              添加达人
-            </button>
+              登记合作
+            </Link>
           </div>
         </header>
 
@@ -309,7 +377,10 @@ function CreatorArchivePage() {
                     key={option}
                     className={level === option ? 'is-selected' : ''}
                     aria-pressed={level === option}
-                    onClick={() => setLevel(option)}
+                    onClick={() => {
+                      setLevel(option)
+                      setPage(1)
+                    }}
                   >
                     {option}
                   </button>
@@ -326,9 +397,10 @@ function CreatorArchivePage() {
                     key={option}
                     className={stage === option ? 'is-selected' : ''}
                     aria-pressed={stage === option}
-                    onClick={() =>
+                    onClick={() => {
                       setStage((current) => (current === option ? null : option))
-                    }
+                      setPage(1)
+                    }}
                   >
                     {option}
                   </button>
@@ -345,9 +417,30 @@ function CreatorArchivePage() {
                     key={option}
                     className={category === option ? 'is-selected' : ''}
                     aria-pressed={category === option}
-                    onClick={() =>
+                    onClick={() => {
                       setCategory((current) => (current === option ? null : option))
-                    }
+                      setPage(1)
+                    }}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="archive-filter-group">
+              <p>店铺</p>
+              <div className="archive-filter-options">
+                {stores.map((option) => (
+                  <button
+                    type="button"
+                    key={option}
+                    className={store === option ? 'is-selected' : ''}
+                    aria-pressed={store === option}
+                    onClick={() => {
+                      setStore((current) => (current === option ? null : option))
+                      setPage(1)
+                    }}
                   >
                     {option}
                   </button>
@@ -364,14 +457,60 @@ function CreatorArchivePage() {
               <h2>达人关系资产</h2>
             </div>
             <div className="archive-collection__meta">
-              <span>{visibleCreators.length} 位达人</span>
-              <span>等级优先 · 最近活动</span>
+              <span>
+                {visibleCreators.length > 0
+                  ? `第 ${firstCreatorIndex + 1}-${Math.min(
+                      firstCreatorIndex + creatorsPerPage,
+                      visibleCreators.length,
+                    )} 位，共 ${visibleCreators.length} 位达人`
+                  : '0 位达人'}
+              </span>
+              <label className="archive-sort">
+                <span>排序</span>
+                <select
+                  value={sort}
+                  onChange={(event) => {
+                    setSort(event.target.value as CreatorSort)
+                    setPage(1)
+                  }}
+                >
+                  <option value="level">等级优先</option>
+                  <option value="registration">登记时间</option>
+                  <option value="activity">最近活动</option>
+                </select>
+              </label>
+              <ExportButton
+                disabled={visibleCreators.length === 0}
+                onExport={() =>
+                  exportCsv('Loom_达人库', visibleCreators, [
+                    { header: '达人昵称', value: (creator) => creator.name },
+                    { header: 'TikTok 链接', value: (creator) => creator.tiktokUrl },
+                    { header: 'WhatsApp 电话', value: (creator) => creator.whatsappPhone },
+                    { header: '达人等级', value: (creator) => creator.level },
+                    { header: '合作阶段', value: (creator) => creator.stage },
+                    { header: '类目', value: (creator) => creator.category },
+                    { header: '店铺', value: (creator) => creator.store },
+                    { header: '合作次数', value: (creator) => creator.collaborations },
+                    { header: '最近订单数', value: (creator) => creator.latestOrderCount },
+                    { header: '最近核验 GMV', value: (creator) => creator.gmv },
+                    { header: '统计周期', value: (creator) => creator.latestWindowType ? snapshotWindowLabels[creator.latestWindowType] : '' },
+                    { header: '核验日期', value: (creator) => creator.latestVerifiedAt ? formatCreatorDate(creator.latestVerifiedAt) : '' },
+                    { header: '关注原因', value: (creator) => creator.followReason },
+                    { header: '关注原因补充', value: (creator) => creator.followReasonDetail },
+                    { header: '备注', value: (creator) => creator.notes },
+                    { header: '首次录入日期', value: (creator) => formatCreatorDate(creator.joinedAt) },
+                    { header: '录入人', value: (creator) => creator.addedBy },
+                    { header: '最近活动日期', value: (creator) => formatCreatorDate(creator.lastActiveAt) },
+                    { header: '达人编号', value: (creator) => creator.id },
+                  ])
+                }
+              />
             </div>
           </div>
 
           {visibleCreators.length > 0 ? (
             <div className="creator-list">
-              {visibleCreators.map((creator) => (
+              {paginatedCreators.map((creator) => (
                 <article className="archive-card" key={creator.id}>
                   <div className="archive-card__identity">
                     <div
@@ -408,25 +547,26 @@ function CreatorArchivePage() {
 
                   <dl className="archive-card__metrics">
                     <div>
-                      <dt>合作次数</dt>
-                      <dd>{creator.collaborations} 次</dd>
-                    </div>
-                    <div>
-                      <dt>累计 GMV</dt>
+                      <dt>最近核验 GMV</dt>
                       <dd>
                         {creator.gmv === null
                           ? '—'
                           : currencyFormatter.format(creator.gmv)}
                       </dd>
                     </div>
+                    <div>
+                      <dt>订单数</dt>
+                      <dd>{creator.latestOrderCount === null || creator.latestOrderCount === undefined ? '—' : `${creator.latestOrderCount} 单`}</dd>
+                    </div>
+                    <div>
+                      <dt>统计周期</dt>
+                      <dd>{creator.latestWindowType ? snapshotWindowLabels[creator.latestWindowType] : '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>核验日期</dt>
+                      <dd>{creator.latestVerifiedAt ? formatCreatorDate(creator.latestVerifiedAt) : '—'}</dd>
+                    </div>
                   </dl>
-
-                  <div className="archive-card__activity">
-                    <span>最近活动</span>
-                    <time dateTime={creator.lastActiveAt}>
-                      {activityFormatter.format(new Date(creator.lastActiveAt))}
-                    </time>
-                  </div>
 
                   <div className="archive-card__actions">
                     {pendingDeleteId === creator.id ? (
@@ -472,11 +612,20 @@ function CreatorArchivePage() {
             </div>
           ) : (
             <div className="archive-empty">
-              <p>未找到匹配达人</p>
-              <h3>暂时没有符合条件的达人</h3>
-              <span>调整搜索词，或再次点击已选阶段与类目以取消筛选。</span>
+              <p>达人资产待确认</p>
+              <h3>暂时没有已确认入库的达人</h3>
+              <span>
+                出单后需由负责人确认入库；历史寄样记录可在 <Link to="/samples">寄样管理</Link> 中查看。
+              </span>
             </div>
           )}
+
+          <ListPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onChange={setPage}
+            label="达人库分页"
+          />
         </section>
       </section>
 
@@ -572,6 +721,44 @@ function CreatorArchivePage() {
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div className="creator-form__row">
+                <label className="creator-field">
+                  <span>店铺 *</span>
+                  <select
+                    required
+                    value={creatorForm.store}
+                    onChange={(event) =>
+                      updateCreatorField(
+                        'store',
+                        event.target.value as CreatorStore | '',
+                      )
+                    }
+                  >
+                    <option value="">选择店铺</option>
+                    {stores.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {isEditing && (
+                  <label className="creator-field">
+                    <span>WhatsApp（选填）</span>
+                    <input
+                      type="tel"
+                      maxLength={32}
+                      value={creatorForm.whatsappPhone}
+                      onChange={(event) =>
+                        updateCreatorField('whatsappPhone', event.target.value)
+                      }
+                      placeholder="+1 555 123 4567"
+                    />
+                  </label>
+                )}
               </div>
 
               {isEditing && (
